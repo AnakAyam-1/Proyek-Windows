@@ -1,0 +1,281 @@
+$token = "8915122679:AAEw69dPIWe1DYjc_0jXiEGl7yWTI4mNezM"
+$chatid = "1805094437"
+
+$waktu = Get-Date -Format "dd/MM/yyyy HH:mm:ss"
+
+# CPU
+
+try {
+    $cpu = (Get-Counter '\Processor(_Total)\% Processor Time').CounterSamples[0].CookedValue
+    $cpu = [math]::Round($cpu, 2)
+}
+catch {
+    $cpu = "Tidak dapat dicek"
+}
+
+# RAM
+
+try {
+    $os = Get-CimInstance Win32_OperatingSystem
+
+    $totalRam = [math]::Round($os.TotalVisibleMemorySize / 1MB, 2)
+    $freeRam = [math]::Round($os.FreePhysicalMemory / 1MB, 2)
+    $usedRam = [math]::Round($totalRam - $freeRam, 2)
+    $ramPercent = [math]::Round(($usedRam / $totalRam) * 100, 2)
+}
+catch {
+    $totalRam = "-"
+    $freeRam = "-"
+    $usedRam = "-"
+    $ramPercent = "-"
+}
+
+# Internet
+
+try {
+    if (Test-Connection 8.8.8.8 -Count 1 -Quiet) {
+        $internet = "Terhubung"
+    }
+    else {
+        $internet = "Tidak Terhubung"
+    }
+}
+catch {
+    $internet = "Tidak diketahui"
+}
+
+# Windows Update
+
+try {
+    $session = New-Object -ComObject Microsoft.Update.Session
+    $searcher = $session.CreateUpdateSearcher()
+
+    $hasil = $searcher.Search("IsInstalled=0")
+
+    if ($hasil.Updates.Count -eq 0) {
+        $update = "Sudah Terbaru"
+        $detailUpdate = "Tidak ada update."
+    }
+    else {
+        $update = "$($hasil.Updates.Count) Update"
+
+        $list = @()
+
+        foreach ($u in $hasil.Updates) {
+            $list += "- $($u.Title)"
+        }
+
+        $detailUpdate = $list -join "`n"
+    }
+}
+catch {
+    $update = "Tidak dapat dicek"
+    $detailUpdate = "-"
+}
+
+# Uptime
+
+try {
+    $boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
+    $uptime = (Get-Date) - $boot
+
+    $uptimeText = "{0} Hari {1} Jam {2} Menit" -f $uptime.Days, $uptime.Hours, $uptime.Minutes
+}
+catch {
+    $uptimeText = "-"
+}
+
+# IP
+
+try {
+    $ip = Get-NetIPAddress -AddressFamily IPv4 |
+        Where-Object {
+            $_.IPAddress -ne "127.0.0.1" -and
+            $_.IPAddress -notlike "169.*"
+        } |
+        Select-Object -First 1 -ExpandProperty IPAddress
+}
+catch {
+    $ip = "-"
+}
+
+# Service
+
+function Cek-Service($nama) {
+    try {
+        $svc = Get-Service $nama -ErrorAction Stop
+        return $svc.Status
+    }
+    catch {
+        return "Tidak Ada"
+    }
+}
+
+$iis = Cek-Service W3SVC
+$dns = Cek-Service DNS
+$ad  = Cek-Service NTDS
+
+# Port
+
+try {
+    # Daftar port yang diperbolehkan
+    $allowedPorts = @(
+        53,
+        80,
+        88,
+        135,
+        139,
+        389,
+        445,
+        464,
+        593,
+        636,
+        3268,
+        3269,
+        3389,
+        5357,
+        5985,
+        9389,
+        47001
+    )
+
+    # Ambil semua port yang sedang listening
+    $listenPorts = Get-NetTCPConnection -State Listen |
+        Sort-Object LocalPort |
+        Select-Object -ExpandProperty LocalPort -Unique
+
+    $portText = $listenPorts -join ",`n"
+
+    # Cari port yang tidak diizinkan
+    # Abaikan Dynamic RPC Windows (49152-65535)
+    $unexpectedPorts = $listenPorts | Where-Object {
+        ($_ -lt 49152) -and ($_ -notin $allowedPorts)
+    }
+
+    if ($unexpectedPorts.Count -gt 0) {
+        $portWarning = "Port tidak diizinkan: " + ($unexpectedPorts -join ", ")
+    }
+    else {
+        $portWarning = "Tidak ada"
+    }
+}
+catch {
+    $portText = "Tidak dapat dicek"
+    $portWarning = "Tidak dapat dicek"
+}
+
+# Status
+
+$status = "Normal"
+
+if (($cpu -is [double]) -and ($cpu -gt 80)) {
+    $status = "Warning"
+}
+
+if (($ramPercent -is [double]) -and ($ramPercent -gt 80)) {
+    $status = "Warning"
+}
+
+if ($portWarning -ne "Tidak ada") {
+    $status = "Warning"
+}
+
+Clear-Host
+
+Write-Host ""
+Write-Host "=========== NetEye ==========="
+Write-Host ""
+
+Write-Host "Waktu            : $waktu"
+Write-Host "IP               : $ip"
+Write-Host "Uptime           : $uptimeText"
+Write-Host ""
+
+Write-Host "CPU              : $cpu"
+Write-Host "RAM              : $ramPercent %"
+Write-Host "RAM Digunakan    : $usedRam GB"
+Write-Host "RAM Tersedia     : $freeRam GB"
+Write-Host ""
+
+Write-Host "Internet         : $internet"
+Write-Host "Windows Update   : $update"
+Write-Host ""
+
+Write-Host "IIS              : $iis"
+Write-Host "DNS              : $dns"
+Write-Host "AD DS            : $ad"
+Write-Host ""
+
+Write-Host "Listening Port"
+Write-Host $portText
+Write-Host ""
+
+Write-Host "Port Tidak Diizinkan"
+Write-Host $portWarning
+Write-Host ""
+
+Write-Host "Daftar Update"
+Write-Host $detailUpdate
+Write-Host ""
+
+Write-Host "Status           : $status"
+
+$pesan = @"
+NetEye
+
+Waktu : $waktu
+
+IP : $ip
+
+Uptime : $uptimeText
+
+CPU : $cpu
+
+RAM : $ramPercent %
+
+RAM Digunakan : $usedRam GB
+
+RAM Tersedia : $freeRam GB
+
+Internet : $internet
+
+Windows Update : $update
+
+IIS : $iis
+
+DNS : $dns
+
+AD DS : $ad
+
+Listening Port
+
+$portText
+
+Port Tidak Diizinkan
+
+$portWarning
+
+Daftar Update
+
+$detailUpdate
+
+Status : $status
+"@
+
+try {
+    Invoke-RestMethod `
+        -Uri "https://api.telegram.org/bot$token/sendMessage" `
+        -Method Post `
+        -Body @{
+            chat_id = $chatid
+            text    = $pesan
+        }
+
+    Write-Host ""
+    Write-Host "Pesan Telegram berhasil dikirim."
+}
+catch {
+    Write-Host ""
+    Write-Host "Gagal mengirim Telegram."
+    Write-Host $_.Exception.Message
+}
