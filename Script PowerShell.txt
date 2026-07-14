@@ -1,6 +1,3 @@
-$token = "8915122679:AAEw69dPIWe1DYjc_0jXiEGl7yWTI4mNezM"
-$chatid = "1805094437"
-
 $waktu = Get-Date -Format "dd/MM/yyyy HH:mm:ss"
 
 # CPU
@@ -279,3 +276,5 @@ catch {
     Write-Host "Gagal mengirim Telegram."
     Write-Host $_.Exception.Message
 }
+
+#Token dari bot tidak di sertakan disini
